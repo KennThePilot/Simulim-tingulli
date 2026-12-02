@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="sq">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Si udhëton zëri</title>
+<style>
+  :root{
+    --bg:#f4f7fb; --card:#ffffff; --text:#1c2a3a; --muted:#5b6b7c;
+    --accent:#2f80ed; --accent2:#e5533d; --line:#dde5ee;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif;background:var(--bg);color:var(--text);line-height:1.45}
+  .wrap{max-width:900px;margin:0 auto;padding:16px}
+  h1{font-size:1.5rem;margin:8px 0 4px}
+  .sub{color:var(--muted);margin:0 0 14px;font-size:.95rem}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:14px;box-shadow:0 1px 4px rgba(0,0,0,.04)}
+  canvas{width:100%;height:auto;display:block;border-radius:10px;background:#fafcff;border:1px solid var(--line)}
+  .row{display:flex;gap:10px;flex-wrap:wrap}
+  button{flex:1 1 140px;padding:12px 14px;font-size:1rem;border:0;border-radius:10px;background:var(--accent);color:#fff;cursor:pointer;font-weight:600}
+  button.off{background:#8b97a5}
+  button.sec{background:#fff;color:var(--accent);border:2px solid var(--accent)}
+  button:active{transform:scale(.98)}
+  .ctrl{margin-bottom:14px}
+  .ctrl:last-child{margin-bottom:0}
+  .ctrl label{display:flex;justify-content:space-between;font-weight:600;margin-bottom:4px}
+  .ctrl .val{color:var(--accent)}
+  input[type=range]{width:100%;accent-color:var(--accent);height:28px}
+  .note{color:var(--muted);font-size:.9rem;margin:2px 0 0}
+  .msg{margin-top:10px;padding:10px 12px;border-radius:10px;font-size:.95rem;background:#eaf3ff;border:1px solid #cfe2fb}
+  .msg.warn{background:#fff0ed;border-color:#f6c9c1;color:#8a2a1b}
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+  @media(max-width:700px){.grid{grid-template-columns:1fr}}
+  .legend{display:flex;gap:14px;flex-wrap:wrap;font-size:.85rem;color:var(--muted);margin-top:8px}
+  .dot{display:inline-block;width:12px;height:12px;border-radius:50%;vertical-align:middle;margin-right:5px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Si udhëton zëri?</h1>
+  <p class="sub">Zëri është dridhje që kalon nga grimca në grimcë të ajrit.</p>
+
+  <div class="card">
+    <canvas id="cv" width="800" height="300"></canvas>
+    <div class="legend">
+      <span><span class="dot" style="background:#e5533d"></span>Zona me grimca të ngjeshura (kompresim)</span>
+      <span><span class="dot" style="background:#2f80ed"></span>Zona me grimca të rralluara (rrallim)</span>
+    </div>
+    <div id="msg" class="msg"></div>
+  </div>
+
+  <div class="card">
+    <div class="row">
+      <button id="btnSound" class="off">🔈 Zëri: Fikur</button>
+      <button id="btnPause" class="sec">⏸ Pauzë</button>
+      <button id="btnReset" class="sec">↺ Rinis</button>
+    </div>
+  </div>
+
+  <div class="grid">
+    <div class="card">
+      <div class="ctrl">
+        <label for="amp"><span>Amplituda</span><span class="val" id="ampV"></span></label>
+        <input type="range" id="amp" min="0" max="100" step="1">
+        <p class="note">Amplituda më e madhe do të thotë dridhje më e fortë të grimcave dhe zë më i fortë. Amplituda më e vogël jep zë më të qetë.</p>
+      </div>
+      <div class="ctrl">
+        <label for="freq"><span>Frekuenca</span><span class="val" id="freqV"></span></label>
+        <input type="range" id="freq" min="100" max="1000" step="10">
+        <p class="note">Frekuenca më e lartë do të thotë më shumë dridhje në sekondë dhe zë më i ngushtë (më i lartë). Frekuenca më e ulët jep zë më të trashë.</p>
+      </div>
+    </div>
+    <div class="card">
+      <div class="ctrl">
+        <label for="den"><span>Dendësia e ajrit në kuti</span><span class="val" id="denV"></span></label>
+        <input type="range" id="den" min="0" max="100" step="1">
+        <p class="note">Zëri ka nevojë për një medium (si ajri) për të udhëtuar. Në vakum nuk ka grimca që të përcjellin dridhjen, prandaj zëri nuk përhapet.</p>
+      </div>
+      <p class="note">Kutia e theksuar në animacion tregon ajrin që po ndryshoni.</p>
+    </div>
+  </div>
+</div>
+
+<script>
+(function(){
+  const DEF = {amp:60, freq:300, den:100};
+  const cv = document.getElementById('cv');
+  const ctx = cv.getContext('2d');
+  const W = cv.width, H = cv.height;
+
+  const el = id => document.getElementById(id);
+  const ampI = el('amp'), freqI = el('freq'), denI = el('den');
+  const ampV = el('ampV'), freqV = el('freqV'), denV = el('denV');
+  const btnSound = el('btnSound'), btnPause = el('btnPause'), btnReset = el('btnReset');
+  const msg = el('msg');
+
+  // Box geometry (air region)
+  const box = {x:150, y:40, w:610, h:220};
+  const spk = {x:30, y:H/2};
+
+  // Particles
+  const N = 260;
+  let parts = [];
+  function makeParticles(){
+    parts = [];
+    for(let i=0;i<N;i++){
+      parts.push({
+        x: box.x + 8 + Math.random()*(box.w-16),
+        y: box.y + 8 + Math.random()*(box.h-16),
+        r: Math.random() // threshold for visibility based on density
+      });
+    }
+  }
+  makeParticles();
+
+  let amp = DEF.amp/100, freq = DEF.freq, den = DEF.den/100;
+  let paused = false, soundOn = false;
+  let t = 0, last = performance.now();
+
+  // Audio
+  let ac = null, osc = null, gain = null;
+  function ensureAudio(){
+    if(ac) return;
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if(!AC) return;
+    ac = new AC();
+    osc = ac.createOscillator();
+    gain = ac.createGain();
+    osc.type = 'sine';
+    gain.gain.value = 0;
+    osc.connect(gain); gain.connect(ac.destination);
+    osc.start();
+  }
+  function updateAudio(){
+    if(!ac) return;
+    const now = ac.currentTime;
+    osc.frequency.setTargetAtTime(freq, now, 0.02);
+    const active = soundOn && !paused;
+    // loudness depends on amplitude and on medium density (no medium => silence)
+    const vol = active ? 0.25 * amp * Math.pow(den, 1.5) : 0;
+    gain.gain.setTargetAtTime(vol, now, 0.04);
+  }
+
+  function updateUI(){
+    ampV.textContent = Math.round(amp*100) + '%';
+    freqV.textContent = Math.round(freq) + ' Hz';
+    const dp = Math.round(den*100);
+    denV.textContent = dp === 0 ? '0% (vakum)' : dp + '%';
+    if(den === 0){
+      msg.className = 'msg warn';
+      msg.textContent = 'Vakum: nuk ka grimca ajri, prandaj zëri nuk mund të përhapet. Altoparlanti dridhet, por asgjë nuk e përcjell dridhjen.';
+    } else if(den < 0.35){
+      msg.className = 'msg warn';
+      msg.textContent = 'Ajër shumë i rrallë: ka pak grimca, prandaj dridhja përcillet dobët dhe zëri dëgjohet shumë i qetë.';
+    } else {
+      msg.className = 'msg';
+      msg.textContent = 'Altoparlanti shtyn dhe tërheq grimcat e ajrit. Dridhja udhëton përmes tyre si valë, duke krijuar zona kompresimi dhe rrallimi.';
+    }
+    btnSound.textContent = soundOn ? '🔊 Zëri: Ndezur' : '🔈 Zëri: Fikur';
+    btnSound.className = soundOn ? '' : 'off';
+    btnPause.textContent = paused ? '▶ Vazhdo' : '⏸ Pauzë';
+    updateAudio();
+  }
+
+  ampI.addEventListener('input', ()=>{amp = ampI.value/100; updateUI();});
+  freqI.addEventListener('input', ()=>{freq = +freqI.value; updateUI();});
+  denI.addEventListener('input', ()=>{den = denI.value/100; updateUI();});
+
+  btnSound.addEventListener('click', ()=>{
+    ensureAudio();
+    if(ac && ac.state === 'suspended') ac.resume();
+    soundOn = !soundOn;
+    updateUI();
+  });
+  btnPause.addEventListener('click', ()=>{
+    paused = !paused;
+    if(ac){
+      if(paused) { updateAudio(); }
+      else if(ac.state === 'suspended') ac.resume();
+    }
+    updateUI();
+  });
+  btnReset.addEventListener('click', ()=>{
+    amp = DEF.amp/100; freq = DEF.freq; den = DEF.den/100;
+    ampI.value = DEF.amp; freqI.value = DEF.freq; denI.value = DEF.den;
+    paused = false; soundOn = false; t = 0;
+    makeParticles();
+    updateUI();
+  });
+
+  // Visual wave: slowed-down so vibration is visible.
+  // visual frequency scales with real frequency (0.4 .. 4 Hz visual)
+  function visFreq(){ return 0.4 + (freq-100)/900*3.6; }
+  const waveSpeed = 220; // px/s visual speed of wave
+  function effAmp(){ return amp * Math.pow(den, 1.2); } // transmitted amplitude
+
+  function displacement(x0, time){
+    // longitudinal wave from speaker; decays slightly with distance
+    const f = visFreq();
+    const k = 2*Math.PI*f/waveSpeed;
+    const dist = x0 - box.x;
+    const atten = Math.exp(-dist/900);
+    const A = 22 * effAmp() * atten;
+    return A * Math.sin(2*Math.PI*f*time - k*dist);
+  }
+
+  function draw(){
+    ctx.clearRect(0,0,W,H);
+
+    // Box (air region)
+    const airAlpha = 0.06 + 0.16*den;
+    ctx.fillStyle = den === 0 ? '#eceff3' : `rgba(47,128,237,${airAlpha})`;
+    ctx.fillRect(box.x, box.y, box.w, box.h);
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = '#2f80ed';
+    ctx.strokeRect(box.x, box.y, box.w, box.h);
+
+    // Label
+    ctx.fillStyle = '#1c2a3a';
+    ctx.font = 'bold 15px system-ui, Arial';
+    ctx.textAlign = 'left';
+    ctx.fillText('Ajri: ' + (den === 0 ? 'vakum' : Math.round(den*100) + '%'), box.x + 8, box.y - 12);
+
+    // Speaker
+    const cone = (den >= 0 || true) ? 10 * amp * Math.sin(2*Math.PI*visFreq()*t) : 0;
+    ctx.fillStyle = '#34495e';
+    ctx.fillRect(spk.x-22, spk.y-45, 30, 90);
+    ctx.beginPath();
+    ctx.moveTo(spk.x+8, spk.y-20);
+    ctx.lineTo(spk.x+60+cone, spk.y-48);
+    ctx.lineTo(spk.x+60+cone, spk.y+48);
+    ctx.lineTo(spk.x+8, spk.y+20);
+    ctx.closePath();
+    ctx.fillStyle = '#4a627a';
+    ctx.fill();
+    ctx.fillStyle = '#1c2a3a';
+    ctx.font = '13px system-ui, Arial';
+    ctx.textAlign = 'center';
+    ctx.fillText('Altoparlanti', spk.x+10, spk.y+70);
+
+    // Compression shading (background bands) when medium present
+    if(den > 0){
+      const bands = 90;
+      const bw = box.w / bands;
+      for(let i=0;i<bands;i++){
+        const x = box.x + i*bw;
+        // density change ~ -d(disp)/dx
+        const d1 = displacement(x, t), d2 = displacement(x+bw, t);
+        const comp = -(d2-d1)/bw; // >0 compression
+        const s = Math.max(-1, Math.min(1, comp*18));
+        if(s>0) ctx.fillStyle = `rgba(229,83,61,${s*0.28*den})`;
+        else ctx.fillStyle = `rgba(47,128,237,${-s*0.22*den})`;
+        ctx.fillRect(x, box.y, bw+0.5, box.h);
+      }
+    }
+
+    // Particles (visible count depends on density)
+    ctx.fillStyle = '#1c2a3a';
+    const visibleCount = den;
+    for(let i=0;i<parts.length;i++){
+      const p = parts[i];
+      if(p.r > visibleCount) continue;
+      const dx = displacement(p.x, t);
+      ctx.beginPath();
+      ctx.arc(p.x + dx, p.y, 3, 0, Math.PI*2);
+      ctx.fill();
+    }
+
+    // Vacuum message
+    if(den === 0){
+      ctx.fillStyle = 'rgba(28,42,58,.85)';
+      ctx.font = 'bold 18px system-ui, Arial';
+      ctx.textAlign = 'center';
+      ctx.fillText('Vakum: nuk ka grimca, nuk ka zë', box.x + box.w/2, box.y + box.h/2);
+    }
+  }
+
+  function loop(now){
+    const dt = Math.min(0.05, (now-last)/1000);
+    last = now;
+    if(!paused) t += dt;
+    draw();
+    requestAnimationFrame(loop);
+  }
+
+  updateUI();
+  requestAnimationFrame(t0=>{last=t0; loop(t0);});
+})();
+</script>
+</body>
+</html>
